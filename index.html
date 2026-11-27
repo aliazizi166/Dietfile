@@ -249,7 +249,7 @@ tr:last-child td{border-bottom:none;}
   .nav-btn{font-size:13px;padding:9px 10px;}
   .brand-text span{display:none;}
 }
-</style>
+.analysis-stat{min-width:0;padding:10px;border:1px solid var(--border);border-radius:10px}.analysis-stat .value{font-size:21px;overflow-wrap:anywhere} #anCustom[hidden]{display:none} .an-day{width:15px;height:15px;border:0;border-radius:3px;cursor:pointer;padding:0} .grid>*{min-width:0}</style>
 </head>
 <body>
 
@@ -329,7 +329,7 @@ tr:last-child td{border-bottom:none;}
       <div class="card">
         <div class="flex-between">
           <h3 style="margin:0;">وعده‌های امروز</h3>
-          <button class="btn btn-primary btn-sm" data-open-modal="quickAddModal">+ افزودن آیتم</button>
+          <button class="btn btn-primary btn-sm" onclick="document.querySelector('[data-page=log]').click(); document.getElementById('logDate').value=document.getElementById('dashDate').value;">+ افزودن آیتم</button>
         </div>
         <div class="table-wrap" id="dashTodayTable" style="margin-top:10px;"></div>
       </div>
@@ -462,36 +462,21 @@ tr:last-child td{border-bottom:none;}
           <option value="14">۱۴ روز اخیر</option>
           <option value="30" selected>۳۰ روز اخیر</option>
           <option value="90">۹۰ روز اخیر</option>
-          <option value="all">کل تاریخچه</option>
+          <option value="180">۱۸۰ روز اخیر</option><option value="365">۳۶۵ روز اخیر</option><option value="all">کل تاریخچه</option><option value="custom">بازه دلخواه</option>
         </select>
       </div>
 
-      <div class="grid grid-3" style="margin-bottom:18px;">
-        <div class="card stat-card"><div class="label">میانگین کالری روزانه</div><div class="value" id="anAvgCal">--</div></div>
-        <div class="card stat-card"><div class="label">میانگین پروتئین روزانه</div><div class="value" id="anAvgProt">--</div></div>
-        <div class="card stat-card"><div class="label">روزهای رسیدن به هدف کالری</div><div class="value" id="anGoalHit">--</div></div>
-      </div>
-
-      <div class="card" style="margin-bottom:18px;">
-        <h3>روند کالری روزانه در برابر هدف</h3>
-        <div class="chart-box"><canvas id="trendChart"></canvas></div>
-      </div>
-
-      <div class="grid grid-2" style="margin-bottom:18px;">
-        <div class="card">
-          <h3>ترکیب درشت‌مغذی‌ها (میانگین بازه)</h3>
-          <div class="chart-box sm"><canvas id="macroDonut"></canvas></div>
-        </div>
-        <div class="card">
-          <h3>روند وزن</h3>
-          <div class="chart-box sm"><canvas id="weightChart"></canvas></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>پرمصرف‌ترین مواد غذایی بازه</h3>
-        <div class="table-wrap" id="topFoodsTable"></div>
-      </div>
+      <div class="card" style="margin-bottom:18px"><h3>استمرار ثبت — کل تاریخچه</h3><div id="anLifetime" class="grid grid-4"></div><p id="anDates" class="section-sub" style="margin-top:14px"></p></div>
+      <div id="anCustom" class="form-row" hidden><div><label>از تاریخ</label><input type="date" id="anFrom"></div><div><label>تا تاریخ</label><input type="date" id="anTo"></div></div>
+      <p id="anCoverage" class="section-sub" style="margin-top:0"></p>
+      <div id="anStats" class="grid grid-4" style="margin-bottom:18px"></div>
+      <div class="card" style="margin-bottom:18px"><h3>تقویم ثبت در بازه</h3><div id="anCalendar" style="display:flex;flex-wrap:wrap;gap:4px"></div><p class="section-sub" style="margin-top:12px">سبز: معتبر · طلایی: ناقص · خاکستری: بدون ثبت · آبی: امروز در حال ثبت</p></div>
+      <div class="card" style="margin-bottom:18px"><h3>پیشرفت وزن در بازه</h3><div id="anWeightStats" class="grid grid-4"></div><div class="chart-box"><canvas id="weightChart"></canvas></div><p id="anWeightNote" class="section-sub"></p></div>
+      <div class="grid grid-2" style="margin-bottom:18px"><div class="card"><h3>کالری روزانه و میانگین متحرک ۷ روزه</h3><div class="chart-box"><canvas id="trendChart"></canvas></div></div><div class="card"><h3>سهم انرژی درشت‌مغذی‌ها (۴/۴/۹)</h3><div class="chart-box"><canvas id="macroDonut"></canvas></div></div></div>
+      <div class="grid grid-2" style="margin-bottom:18px"><div class="card"><h3>پروتئین روزانه و هدف</h3><div class="chart-box"><canvas id="proteinChart"></canvas></div></div><div class="card"><h3>کربوهیدرات و چربی روزانه</h3><div class="chart-box"><canvas id="carbFatChart"></canvas></div></div></div>
+      <div class="card" style="margin-bottom:18px"><h3>خلاصه هفتگی (شنبه تا جمعه)</h3><div id="anWeekly" class="table-wrap"></div></div>
+      <div class="card" style="margin-bottom:18px"><h3>خلاصه ماهانه (میلادی)</h3><div id="anMonthly" class="table-wrap"></div></div>
+      <div class="card"><h3>منابع غذایی روزهای معتبر</h3><div class="table-wrap" id="topFoodsTable"></div></div>
     </section>
 
     <!-- SETTINGS -->
@@ -625,6 +610,6 @@ tr:last-child td{border-bottom:none;}
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
