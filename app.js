@@ -715,107 +715,66 @@ function chartBaseOptions(unit) {
   };
 }
 
-function datesInRange(rangeVal) {
-  const allDates = Array.from(new Set(state.dailyLog.map(e => e.date))).sort();
-  if (!allDates.length) return [];
-  if (rangeVal === 'all') return allDates;
-  const n = parseInt(rangeVal, 10);
-  const end = new Date(todayISO() + 'T00:00:00');
-  const out = [];
-  for (let i = n - 1; i >= 0; i--) {
-    const d = new Date(end);
-    d.setDate(d.getDate() - i);
-    out.push(d.toISOString().slice(0, 10));
-  }
-  return out;
+const ANALYSIS_MIN = 600;
+const analysisCharts = {};
+const anEl = id => document.getElementById(id);
+const dayShift = (d,n) => new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+const validDate = d => typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(Date.parse(d)).toISOString().slice(0,10)===d;
+function calendarDays(start,end){const result=[]; if(!start||!end)return result; for(let d=start;d<=end;d=dayShift(d,1))result.push(d);return result;}
+function analysisData(today){
+ const map=new Map();
+ for(const e of state.dailyLog){if(!validDate(e.date)||e.date>today)continue; if(!map.has(e.date))map.set(e.date,[]);map.get(e.date).push(e);}
+ const first=[...map.keys()].sort()[0];
+ return {first, rows:calendarDays(first,today).map(date=>{const entries=map.get(date)||[], totals=sumEntries(entries);return {date,entries,totals,status:totals.calories>=ANALYSIS_MIN?'valid':date===today?'pending':entries.length?'partial':'missing'};})};
 }
-
-function renderAnalysis() {
-  const range = document.getElementById('analysisRange').value;
-  const dates = datesInRange(range);
-  const g = state.goals;
-
-  const perDate = dates.map(d => ({ date: d, totals: sumEntries(entriesForDate(d)) }));
-  const daysWithData = perDate.filter(p => p.totals.calories > 0);
-
-  const avgCal = daysWithData.length ? daysWithData.reduce((a, p) => a + p.totals.calories, 0) / daysWithData.length : 0;
-  const avgProt = daysWithData.length ? daysWithData.reduce((a, p) => a + p.totals.protein, 0) / daysWithData.length : 0;
-  const goalHits = daysWithData.filter(p => g.calories > 0 && Math.abs(p.totals.calories - g.calories) <= g.calories * 0.1).length;
-
-  document.getElementById('anAvgCal').innerHTML = `${fmtNum(avgCal, 0)} <small>kcal</small>`;
-  document.getElementById('anAvgProt').innerHTML = `${fmtNum(avgProt, 1)} <small>g</small>`;
-  document.getElementById('anGoalHit').innerHTML = `${goalHits} <small>/ ${daysWithData.length} روز</small>`;
-
-  // trend chart
-  const ctx = document.getElementById('trendChart');
-  if (trendChartInst) trendChartInst.destroy();
-  trendChartInst = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels: perDate.map(p => fmtDateDisplay(p.date)),
-      datasets: [
-        { label: 'کالری مصرفی', data: perDate.map(p => Math.round(p.totals.calories)), borderColor: '#d8a13b', backgroundColor: 'rgba(216,161,59,.15)', fill: true, tension: .3, pointRadius: 2 },
-        { label: 'هدف کالری', data: perDate.map(() => g.calories), borderColor: '#8ca06e', borderDash: [6, 4], pointRadius: 0, borderWidth: 2 }
-      ]
-    },
-    options: chartBaseOptions('kcal')
-  });
-
-  // macro donut (avg over days with data)
-  const macroCtx = document.getElementById('macroDonut');
-  const totalP = daysWithData.reduce((a, p) => a + p.totals.protein, 0);
-  const totalC = daysWithData.reduce((a, p) => a + p.totals.carbs, 0);
-  const totalF = daysWithData.reduce((a, p) => a + p.totals.fat, 0);
-  const kcalP = totalP * 4, kcalC = totalC * 4, kcalF = totalF * 9;
-  if (macroDonutInst) macroDonutInst.destroy();
-  macroDonutInst = new Chart(macroCtx, {
-    type: 'doughnut',
-    data: {
-      labels: ['پروتئین', 'کربوهیدرات', 'چربی'],
-      datasets: [{ data: [kcalP, kcalC, kcalF], backgroundColor: ['#8ca06e', '#d8a13b', '#c1502e'], borderColor: '#211d15', borderWidth: 2 }]
-    },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { color: '#a79c86', font: { family: 'Vazirmatn' } } } } }
-  });
-
-  // weight chart
-  const wLog = state.weightLog.slice().sort((a, b) => a.date.localeCompare(b.date));
-  const wCtx = document.getElementById('weightChart');
-  if (weightChartInst) weightChartInst.destroy();
-  weightChartInst = new Chart(wCtx, {
-    type: 'line',
-    data: {
-      labels: wLog.map(w => fmtDateDisplay(w.date)),
-      datasets: [
-        { label: 'وزن (kg)', data: wLog.map(w => w.weight), borderColor: '#6e93a8', backgroundColor: 'rgba(110,147,168,.15)', fill: true, tension: .3, pointRadius: 3 },
-        { label: 'هدف وزن', data: wLog.map(() => g.weight), borderColor: '#d8a13b', borderDash: [6, 4], pointRadius: 0, borderWidth: 2 }
-      ]
-    },
-    options: chartBaseOptions('kg')
-  });
-
-  // top foods table within range
-  const inRangeSet = new Set(dates);
-  const agg = {};
-  state.dailyLog.filter(e => inRangeSet.has(e.date)).forEach(e => {
-    if (!agg[e.foodName]) agg[e.foodName] = { name: e.foodName, count: 0, calories: 0 };
-    agg[e.foodName].count += 1;
-    agg[e.foodName].calories += Number(e.calories) || 0;
-  });
-  const top = Object.values(agg).sort((a, b) => b.calories - a.calories).slice(0, 8);
-  const topWrap = document.getElementById('topFoodsTable');
-  if (!top.length) {
-    topWrap.innerHTML = `<div class="empty-state">داده‌ای در این بازه ثبت نشده است.</div>`;
-  } else {
-    topWrap.innerHTML = `<table>
-      <thead><tr><th>ماده غذایی</th><th>تعداد دفعات</th><th>مجموع کالری</th></tr></thead>
-      <tbody>${top.map(t => `<tr><td>${escapeHtml(t.name)}</td><td class="num">${t.count}</td><td class="num">${fmtNum(t.calories, 0)}</td></tr>`).join('')}</tbody>
-    </table>`;
-  }
+const validRows = rows => rows.filter(r=>r.status==='valid');
+function average(rows,key){return rows.length?rows.reduce((s,r)=>s+r.totals[key],0)/rows.length:null;}
+const anNum=(v,d=1)=>v==null||!Number.isFinite(v)?'—':fmtNum(v,d);
+function anCards(id,items){anEl(id).innerHTML=items.map(([label,value])=>`<div class="analysis-stat stat-card"><div class="label">${label}</div><div class="value">${value}</div></div>`).join('');}
+function anChart(id,type,labels,datasets,unit){if(analysisCharts[id])analysisCharts[id].destroy(); if(typeof Chart==='undefined')return; const options=type==='doughnut'?{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#a79c86'}}}}:chartBaseOptions(unit); analysisCharts[id]=new Chart(anEl(id),{type,data:{labels,datasets},options});}
+const anLine=(label,data,color,extra={})=>({label,data,borderColor:color,backgroundColor:color,pointRadius:2,tension:0,spanGaps:false,...extra});
+function renderAnalysis(){
+ const today=todayISO(), {first,rows}=analysisData(today), g=state.goals, range=anEl('analysisRange').value;
+ const weights=[...new Map(state.weightLog.filter(w=>validDate(w.date)&&w.date<=today&&Number(w.weight)>0&&Number.isFinite(Number(w.weight))).map(w=>[w.date,{date:w.date,weight:Number(w.weight)}])).values()].sort((a,b)=>a.date.localeCompare(b.date));
+ const earliest=[first,weights[0]?.date].filter(Boolean).sort()[0]||today;
+ anEl('anCustom').hidden=range!=='custom';
+ let start=range==='all'?earliest:range==='custom'?anEl('anFrom').value:dayShift(today,1-Number(range));
+ let end=range==='custom'?anEl('anTo').value:today;
+ if(!validDate(start)||!validDate(end)||start>end){anEl('anCoverage').textContent='بازه تاریخ نامعتبر است';return;}
+ end=end>today?today:end;
+ const selected=rows.filter(r=>r.date>=start&&r.date<=end), good=validRows(selected), allGood=validRows(rows);
+ const count=(rs,s)=>rs.filter(r=>r.status===s).length;
+ const incomplete=rs=>count(rs,'partial')+count(rs,'missing');
+ const coverage=rs=>{const n=rs.length-count(rs,'pending');return n?anNum(100*validRows(rs).length/n,0)+'٪':'—';};
+ let streak=0,best=0; for(const r of rows){if(r.status==='pending')continue;streak=r.status==='valid'?streak+1:0;best=Math.max(best,streak);}
+ anCards('anLifetime',[['روزهای تقویمی (با امروز)',rows.length],['روزهای ثبت معتبر',allGood.length],['ثبت‌نشده یا ناقص',incomplete(rows)],['استمرار ثبت',coverage(rows)],['بدون ثبت',count(rows,'missing')],['ثبت ناقص',count(rows,'partial')],['رکورد ثبت متوالی',best],['ثبت متوالی فعلی',streak]]);
+ anEl('anDates').textContent=first?`اولین ثبت: ${fmtDateDisplay(first)} | آخرین ثبت غذایی: ${fmtDateDisplay(rows.filter(r=>r.entries.length).at(-1)?.date)} | روزهای سپری‌شده بدون احتساب روز شروع: ${rows.length-1}`:'هنوز ثبت غذایی وجود ندارد';
+ anEl('anCoverage').textContent=`بازه: ${fmtDateDisplay(start)} تا ${fmtDateDisplay(end)} | ${good.length} روز معتبر، ${incomplete(selected)} روز ناقص یا بدون ثبت، ${count(selected,'pending')} روز در حال ثبت | فقط روزهای حداقل ۶۰۰ کالری در میانگین‌ها؛ این عدد هدف تغذیه نیست.`;
+ const hit=(key,fn)=>good.length&&Number(g[key])>0?`${good.filter(r=>fn(r.totals[key],Number(g[key]))).length} / ${good.length}`:'—';
+ const latest=weights.filter(w=>w.date<=end).at(-1);
+ const pPerKg=good.map(r=>{const w=weights.filter(w=>w.date<=r.date).at(-1);return w?r.totals.protein/w.weight:null;}).filter(v=>v!==null);
+ anCards('anStats',[['میانگین کالری',anNum(average(good,'calories'),0)],['پروتئین (گرم)',anNum(average(good,'protein'))],['کربوهیدرات (گرم)',anNum(average(good,'carbs'))],['چربی (گرم)',anNum(average(good,'fat'))],['هدف کالری (±۱۰٪)',hit('calories',(v,t)=>Math.abs(v-t)<=t*.1)],['هدف پروتئین',hit('protein',(v,t)=>v>=t)],['پروتئین به ازای kg وزن',anNum(pPerKg.length?pPerKg.reduce((a,b)=>a+b,0)/pPerKg.length:null,2)],['استمرار در بازه',coverage(selected)]]);
+ const colors={valid:'#8ca06e',partial:'#d8a13b',missing:'#504737',pending:'#6e93a8'};
+ anEl('anCalendar').innerHTML=selected.map(r=>`<button class="an-day" style="background:${colors[r.status]}" title="${r.date}: ${anNum(r.totals.calories,0)} kcal" aria-label="${r.date}" data-date="${r.date}"></button>`).join('');
+ anEl('anCalendar').querySelectorAll('button').forEach(b=>b.onclick=()=>{document.querySelector('[data-page=log]').click();anEl('logListDate').value=b.dataset.date;anEl('logDate').value=b.dataset.date;renderLogTable(b.dataset.date);});
+ const labels=selected.map(r=>fmtDateDisplay(r.date)), vals=k=>selected.map(r=>r.status==='valid'?r.totals[k]:null), goal=k=>selected.map(()=>Number(g[k])>0?Number(g[k]):null);
+ anChart('trendChart','line',labels,[anLine('کالری',vals('calories'),'#d8a13b'),anLine('میانگین ۷ روزه',selected.map((r,i)=>r.status==='valid'?average(validRows(selected.slice(Math.max(0,i-6),i+1)),'calories'):null),'#6e93a8'),anLine('هدف فعلی',goal('calories'),'#8ca06e',{borderDash:[5,4],pointRadius:0})],'kcal');
+ anChart('proteinChart','line',labels,[anLine('پروتئین',vals('protein'),'#8ca06e'),anLine('هدف فعلی',goal('protein'),'#d8a13b',{borderDash:[5,4],pointRadius:0})],'g');
+ anChart('carbFatChart','line',labels,[anLine('کربوهیدرات',vals('carbs'),'#6e93a8'),anLine('چربی',vals('fat'),'#c1502e')],'g');
+ anChart('macroDonut','doughnut',['پروتئین','کربوهیدرات','چربی'],[{data:[(average(good,'protein')||0)*4,(average(good,'carbs')||0)*4,(average(good,'fat')||0)*9],backgroundColor:['#8ca06e','#6e93a8','#c1502e']}]);
+ const w=weights.filter(w=>w.date>=start&&w.date<=end), f=w[0], l=w.at(-1), delta=f&&l?l.weight-f.weight:null, target=Number(g.weight)>0?Number(g.weight):null;
+ anCards('anWeightStats',[['وزن شروع بازه',anNum(f?.weight)],['آخرین وزن بازه',anNum(l?.weight)],['تغییر وزن (kg)',anNum(delta)],['هدف وزن',anNum(target)],['کمترین وزن',anNum(w.length?Math.min(...w.map(x=>x.weight)):null)],['بیشترین وزن',anNum(w.length?Math.max(...w.map(x=>x.weight)):null)],['تغییر درصدی',delta===null?'—':anNum(100*delta/f.weight)+'٪'],['فاصله تا هدف (kg)',anNum(l&&target?Math.abs(l.weight-target):null)]]);
+ const wd=w.length?calendarDays(f.date,l.date):[], wm=new Map(w.map(x=>[x.date,x.weight]));
+ anChart('weightChart','line',wd.map(fmtDateDisplay),[anLine('وزن ثبت‌شده',wd.map(d=>wm.get(d)??null),'#6e93a8',{spanGaps:true,pointRadius:3}),anLine('میانگین وزن ۷ روزه',wd.map(d=>{if(!wm.has(d))return null;const a=w.filter(x=>x.date>=dayShift(d,-6)&&x.date<=d);return a.reduce((s,x)=>s+x.weight,0)/a.length;}),'#8ca06e',{spanGaps:true}),anLine('هدف فعلی',wd.map(()=>target),'#d8a13b',{borderDash:[5,4],pointRadius:0})],'kg');
+ anEl('anWeightNote').textContent=w.length?`${w.length} اندازه‌گیری واقعی؛ خط بین نقاط صرفاً اتصال بصری است. وزن مستقل از ثبت غذا محاسبه می‌شود.`:'در این بازه وزن ثبت نشده است.';
+ function grouped(id,key){const groups=new Map();for(const r of selected){const k=key(r.date);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);} anEl(id).innerHTML='<table><thead><tr><th>شروع بازه</th><th>معتبر / کل</th><th>کالری</th><th>پروتئین</th><th>کربو</th><th>چربی</th></tr></thead><tbody>'+[...groups].reverse().map(([k,rs])=>{const v=validRows(rs);return `<tr><td>${k}</td><td>${v.length} / ${rs.length-count(rs,'pending')}</td>${['calories','protein','carbs','fat'].map(k=>`<td>${anNum(average(v,k))}</td>`).join('')}</tr>`;}).join('')+'</tbody></table>';}
+ grouped('anWeekly',d=>dayShift(d,-((new Date(d+'T00:00:00Z').getUTCDay()+1)%7)));grouped('anMonthly',d=>d.slice(0,7));
+ const foods=new Map();for(const r of good)for(const e of r.entries){const k=e.foodName||'نامشخص';if(!foods.has(k))foods.set(k,{name:k,count:0,calories:0,protein:0});const x=foods.get(k);x.count++;x.calories+=Number(e.calories)||0;x.protein+=Number(e.protein)||0;}
+ const foodTable=(key)=>'<table><thead><tr><th>غذا</th><th>دفعات</th><th>کالری کل</th><th>پروتئین کل</th></tr></thead><tbody>'+[...foods.values()].sort((a,b)=>b[key]-a[key]).slice(0,10).map(x=>`<tr><td>${escapeHtml(x.name)}</td><td>${x.count}</td><td>${anNum(x.calories,0)}</td><td>${anNum(x.protein)}</td></tr>`).join('')+'</tbody></table>';
+ anEl('topFoodsTable').innerHTML=foods.size?'<h3>بیشترین کالری</h3>'+foodTable('calories')+'<h3 style="margin-top:18px">بیشترین پروتئین</h3>'+foodTable('protein'):'داده معتبر وجود ندارد';
+ if(typeof Chart==='undefined')anEl('anCoverage').textContent+=' | کتابخانه نمودار بارگیری نشده است.';
 }
-
-function initAnalysis() {
-  document.getElementById('analysisRange').addEventListener('change', renderAnalysis);
-}
+function initAnalysis(){anEl('anFrom').value=dayShift(todayISO(),-29);anEl('anTo').value=todayISO();['analysisRange','anFrom','anTo'].forEach(id=>anEl(id).addEventListener('change',renderAnalysis));}
 
 /* ============================================================
    SETTINGS PAGE
@@ -864,7 +823,7 @@ function initSettings() {
       weight: parseFloat(document.getElementById('goalWeight').value) || 0
     };
     const cw = document.getElementById('goalCurrentWeight').value;
-    if (cw) upsertWeight(todayISO(), parseFloat(cw));
+    if (cw && Number(cw) > 0 && Number(cw) !== Number(state.weightLog.slice().sort((a,b)=>b.date.localeCompare(a.date))[0]?.weight)) upsertWeight(todayISO(), Number(cw));
     saveState();
     renderWeightTable();
     toast('اهداف ذخیره شد');
@@ -874,7 +833,7 @@ function initSettings() {
     e.preventDefault();
     const date = document.getElementById('weightDate').value || todayISO();
     const val = parseFloat(document.getElementById('weightVal').value);
-    if (isNaN(val)) return;
+    if (!Number.isFinite(val) || val <= 0 || date > todayISO()) { toast("وزن یا تاریخ نامعتبر است"); return; }
     upsertWeight(date, val);
     saveState();
     e.target.reset();
